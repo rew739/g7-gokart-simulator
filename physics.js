@@ -57,10 +57,11 @@
   };
 
   var GEARS = {
-    N:   { id: 'N',   label: 'N (ว่าง)',       short: 'N',    ratio: 0 },
-    '1': { id: '1',   label: '1 ต่ำ (18.8:1)', short: '1',    ratio: 18.8 },
-    '2': { id: '2',   label: '2 สูง (12.6:1)', short: '2',    ratio: 12.6 },
-    OLD: { id: 'OLD', label: 'เดิม (3.615:1)', short: 'เดิม', ratio: 47 / 13 }
+    N:      { id: 'N',      label: 'N (ว่าง)',       short: 'N',     ratio: 0 },
+    '1':    { id: '1',      label: '1 ต่ำ (18.8:1)', short: '1',     ratio: 18.8 },
+    '2':    { id: '2',      label: '2 สูง (12.6:1)', short: '2',     ratio: 12.6 },
+    OLD:    { id: 'OLD',    label: 'เดิม (3.615:1)', short: 'เดิม',  ratio: 47 / 13 },
+    CUSTOM: { id: 'CUSTOM', label: 'ปรับอิสระ',      short: 'อิสระ', ratio: 12.6 }
   };
 
   function clamp(v, lo, hi) {
@@ -439,7 +440,25 @@
   };
 
   /**
-   * Evaluate net engine shaft torque T_e (N*m), WOT max torque, and governor stop flag.
+   * Set an arbitrary free gear ratio directly (continuous slider / custom input).
+   */
+  Simulator.prototype.setCustomRatio = function (ratioVal) {
+    var val = clamp(Number(ratioVal) || 12.6, 0.5, 60);
+    GEARS.CUSTOM.ratio = val;
+    GEARS.CUSTOM.label = 'อิสระ (' + val.toFixed(val < 5 ? 3 : 1) + ':1)';
+    this.gear = 'CUSTOM';
+    this.ratio = val;
+    this.omega_d = val * this.omega_w;
+    this._updateDerived();
+    return this.getState();
+  };
+
+  /**
+   * Evaluate net engine shaft torque T_e (N*m), WOT max torque, and All-Speed Governor state.
+   * Honda GP160 stock governor is an All-Speed Mechanical Governor:
+   *   Foot pedal (throttleAct 0..1) sets target RPM setpoint N_target in [N_idle, N_stop].
+   *   Centrifugal flyweights vs governor spring auto-adjust carb butterfly valve (0..100%)
+   *   to hold N_e near N_target with realistic mechanical droop (~220 rpm band).
    */
   Simulator.prototype._evaluateEngine = function (omega_e, throttleAct) {
     var p = this.params;
@@ -451,41 +470,45 @@
       return {
         T_e: -T_drag,
         T_e_max: T_max,
+        N_target: 0,
+        uButterfly: 0,
         throttleStopped: false
       };
     }
 
-    // Smooth throttle-stop / mechanical speed governor limiting WOT around N_stop
-    // Tuned so flat-ground WOT in High gear (12.6) settles right around N_stop (~14.8 km/h <= 15 km/h)
-    var govBand = 150;
-    var gStop = clamp((p.N_stop + 25 - N_e) / govBand, 0, 1);
+    // All-Speed Governor target RPM setpoint (foot pedal pulls governor spring)
+    var N_target = p.N_idle + throttleAct * (p.N_stop - p.N_idle);
 
-    // Absolute redline breathing ceiling (4200 rpm) even if user raises N_stop
-    var gAbs = clamp((4250 - N_e) / 200, 0, 1);
-    var gFactor = Math.min(gStop, gAbs);
-
-    var uGov = throttleAct * gFactor;
-
-    // Mechanical idle governor: active only below N_idle + 45 rpm so it NEVER fights coast-down above N_cl (>=1500)
+    // Mechanical idle governor: keeps engine alive at N_idle (~1,400 rpm) when pedal is released
     var uIdle = 0;
-    if (N_e < p.N_idle + 45) {
+    if (N_e < p.N_idle + 55) {
       var T_drag_idle = 0.45 + 0.00025 * p.N_idle;
       var T_max_idle = Math.max(1.0, engineMaxTorque(p.N_idle));
       var uAirEq = T_drag_idle / (T_max_idle + T_drag_idle);
-      var uEq = Math.pow(uAirEq, 1 / 0.84);
-      uIdle = clamp(uEq + 0.0032 * (p.N_idle - N_e), 0, 0.35);
+      uIdle = clamp(uAirEq + 0.0032 * (p.N_idle - N_e), 0, 0.42);
     }
 
-    var uEff = Math.max(uGov, uIdle);
-    // Realistic carburetor butterfly airflow progression (matches G7 Table 7: ~45% launch, ~30% hill climb)
-    var uAir = uEff > 0 ? Math.pow(uEff, 0.84) : 0;
-    var T_e = uAir * T_max - (1 - uAir) * T_drag;
+    // All-Speed Mechanical Governor proportional droop band (~220 rpm)
+    // Opens carb butterfly to 100% when N_e < N_target - govBand (e.g. launching or climbing steep hill),
+    // and smoothly throttles down as N_e reaches N_target (holding RPM steady on flat ground or in Neutral).
+    var uGov = 0;
+    if (throttleAct > 0.005) {
+      var govBand = 220;
+      uGov = clamp((N_target + 35 - N_e) / govBand, 0, 1);
+    }
 
-    var stopped = throttleAct > 0.05 && N_e >= p.N_stop - 120 && uGov < throttleAct - 0.02;
+    // Absolute redline breathing ceiling (4200 rpm) even if N_stop is raised
+    var gAbs = clamp((4250 - N_e) / 200, 0, 1);
+    var uButterfly = Math.max(uGov * gAbs, uIdle);
+
+    var T_e = uButterfly * T_max - (1 - uButterfly) * T_drag;
+    var stopped = throttleAct >= 0.95 && N_e >= p.N_stop - 160 && uButterfly < 0.96;
 
     return {
       T_e: T_e,
       T_e_max: T_max,
+      N_target: N_target,
+      uButterfly: uButterfly,
       throttleStopped: stopped
     };
   };
@@ -775,6 +798,8 @@
     var T_e = eng.T_e;
     this.T_e = T_e;
     this.T_e_max = eng.T_e_max;
+    this.N_target = eng.N_target;
+    this.uButterfly = eng.uButterfly;
     this.throttleStopped = eng.throttleStopped;
 
     // 4. Normal force on rear axle (static + grade + dynamic longitudinal weight transfer)
@@ -1241,6 +1266,8 @@
       T_e: this.T_e,
       T_e_max: this.T_e_max,
       P_e: this.P_e,
+      N_target: this.N_target != null ? this.N_target : p.N_idle,
+      uButterfly: this.uButterfly != null ? this.uButterfly : 0,
       throttleStopped: this.throttleStopped,
 
       // Clutch drum & centrifugal clutch

@@ -105,6 +105,7 @@
       btnThrottlePedal: document.getElementById('btn-throttle-pedal'),
       slThrottle: document.getElementById('sl-throttle'),
       valThrottle: document.getElementById('val-throttle'),
+      valGovMeta: document.getElementById('val-gov-meta'),
       tagThrottleStop: document.getElementById('tag-throttle-stop'),
       throttlePresets: document.querySelectorAll('#throttle-presets button'),
 
@@ -114,6 +115,8 @@
 
       valGearRatio: document.getElementById('val-gear-ratio'),
       gearBtns: document.querySelectorAll('#gear-grid .gear-btn'),
+      slGearRatio: document.getElementById('sl-gear-ratio'),
+      inpGearRatio: document.getElementById('inp-gear-ratio'),
       shiftHint: document.getElementById('shift-hint'),
       shiftHintText: document.getElementById('shift-hint-text'),
 
@@ -660,10 +663,71 @@
       setBrake(Number(this.value) / 100, true);
     });
 
-    // Gear Shifter Buttons
+    // Gear Shifter Buttons + Free Ratio Slider & Input
     for (var gIdx = 0; gIdx < el.gearBtns.length; gIdx++) {
       el.gearBtns[gIdx].addEventListener('click', function () {
         shiftGear(this.dataset.gear, true);
+      });
+    }
+
+    function parseRatioExpr(raw) {
+      var clean = String(raw || '').replace(/×/g, '*').replace(/÷/g, '/').replace(/\s+/g, '');
+      if (!clean || !/^[0-9.*\/]+$/.test(clean)) return NaN;
+      var parts = clean.split(/([*\/])/).filter(Boolean);
+      var acc = parseFloat(parts[0]);
+      if (!isFinite(acc)) return NaN;
+      for (var k = 1; k < parts.length; k += 2) {
+        var op = parts[k], rhs = parseFloat(parts[k + 1]);
+        if (!isFinite(rhs) || (op === '/' && rhs === 0)) return NaN;
+        acc = op === '*' ? acc * rhs : acc / rhs;
+      }
+      return acc;
+    }
+
+    function applyFreeGearRatio(val) {
+      if (!isFinite(val) || val <= 0) return;
+      stopScenario();
+      var clamped = clamp(val, 0.5, 60);
+      if (el.slGearRatio) {
+        el.slGearRatio.min = clamped < 1 ? '0.5' : '1';
+        el.slGearRatio.max = String(Math.max(30, Math.ceil(clamped / 5) * 5));
+        el.slGearRatio.value = String(clamped);
+      }
+      if (el.inpGearRatio) {
+        el.inpGearRatio.value = clamped.toFixed(clamped < 5 ? 2 : 1);
+      }
+      var st = sim.setCustomRatio(clamped);
+      updateDOM(st, true);
+    }
+
+    if (el.slGearRatio) {
+      el.slGearRatio.addEventListener('input', function () {
+        applyFreeGearRatio(Number(this.value));
+      });
+    }
+    if (el.inpGearRatio) {
+      el.inpGearRatio.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          var v = parseRatioExpr(this.value);
+          if (isFinite(v) && v > 0) applyFreeGearRatio(v);
+          this.blur();
+        } else if (e.key === 'Escape') {
+          var st = sim.getState();
+          this.value = st.ratio > 0 ? st.ratio.toFixed(st.ratio < 5 ? 2 : 1) : '0';
+          this.blur();
+        }
+      });
+      el.inpGearRatio.addEventListener('focus', function () { this.select(); });
+      el.inpGearRatio.addEventListener('blur', function () {
+        var v = parseRatioExpr(this.value);
+        if (isFinite(v) && v > 0) {
+          var cur = sim.getState().ratio;
+          if (Math.abs(v - cur) > 0.015) applyFreeGearRatio(v);
+        } else {
+          var st = sim.getState();
+          this.value = st.ratio > 0 ? st.ratio.toFixed(st.ratio < 5 ? 2 : 1) : '0';
+        }
       });
     }
 
@@ -713,6 +777,7 @@
       if (e.metaKey || e.ctrlKey || e.altKey) return;
       var tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
       var isRange = tag === 'INPUT' && e.target.type === 'range';
+      if ((tag === 'INPUT' && !isRange) || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
       var code = e.code;
       var key = (e.key || '').toLowerCase();
@@ -805,10 +870,17 @@
       el.btnEngine.classList.toggle('eng-off', !running);
       el.lblEngine.textContent = running ? 'เครื่องติด' : 'ดับ · สตาร์ท';
 
-      // Throttle stop indicator & live throttle/brake sync during auto scenarios
+      // Throttle stop indicator & live All-Speed Governor telemetry
       el.tagThrottleStop.hidden = !st.throttleStopped;
       if (st.throttleStopped) {
         el.tagThrottleStop.textContent = 'ตัวหยุด ' + Math.round(st.N_stop || tunedParams.N_stop);
+      }
+      if (el.valGovMeta) {
+        var nTgt = Math.round(Number(st.N_target) || Number(st.N_idle) || 1400);
+        var bfly = Math.round(clamp(Number(st.uButterfly) || 0, 0, 1) * 100);
+        el.valGovMeta.textContent = running
+          ? ('เป้ารอบ ' + nTgt.toLocaleString('en-US') + ' rpm · ลิ้นปีกผีเสื้อ ' + bfly + '%')
+          : 'เครื่องดับ · ลิ้นปีกผีเสื้อ 0%';
       }
       if (activeScenario) {
         syncThrottleUI(st.throttleCmd || 0);
@@ -832,10 +904,20 @@
       updateTimerChip(st.accelTimer, el.chipAccel, el.valAccelTimer, 'running');
       updateTimerChip(st.coastTimer, el.chipCoast, el.valCoastTimer, 'running-coast');
 
-      // Gear selector highlight & live shift safety hint
+      // Gear selector highlight, custom ratio slider sync & live shift safety hint
       var curGear = st.gear || '2';
       var ratio = Number(st.ratio) || 0;
       el.valGearRatio.textContent = ratio > 0 ? ratio.toFixed(ratio < 5 ? 3 : 1) + ':1' : 'ว่าง';
+      if (ratio > 0) {
+        if (el.slGearRatio && document.activeElement !== el.slGearRatio) {
+          var maxS = Math.max(30, Math.ceil(ratio / 5) * 5);
+          if (Number(el.slGearRatio.max) < maxS) el.slGearRatio.max = String(maxS);
+          el.slGearRatio.value = String(clamp(ratio, Number(el.slGearRatio.min), Number(el.slGearRatio.max)));
+        }
+        if (el.inpGearRatio && document.activeElement !== el.inpGearRatio) {
+          el.inpGearRatio.value = ratio.toFixed(ratio < 5 ? 2 : 1);
+        }
+      }
 
       var vKmh = Number(st.v_kmh) || 0;
       var vRel = Number(st.v_release_kmh);

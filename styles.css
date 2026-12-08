@@ -448,6 +448,20 @@ input[type=range]::-moz-range-thumb{
 .slope-row{
   display:flex; align-items:center; gap:7px;
 }
+.gear-custom-row{margin-top:2px}
+.ratio-mini-inp{
+  width:52px; height:22px; padding:0 5px; text-align:right; flex:0 0 auto;
+  font-size:11.5px; font-weight:600; color:var(--ink);
+  border:1px solid var(--hairline); border-radius:6px; background:var(--surface-pearl);
+}
+.ratio-mini-inp:focus{
+  outline:none; border-color:var(--primary); background:#ffffff;
+}
+.ctl-gov-sub{font-size:10.5px; font-weight:500; color:var(--ink-muted)}
+.ctl-gov-meta{
+  font-size:10.5px; color:var(--ink-muted); margin-top:-3px;
+  display:flex; align-items:center; justify-content:space-between;
+}
 .mini-lbl{font-size:11px; color:var(--ink-muted); font-weight:600; flex:0 0 auto}
 .slope-auto-tag{
   font-size:10px; font-weight:600; color:var(--primary);
