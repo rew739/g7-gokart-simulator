@@ -2094,7 +2094,7 @@
     var Ne = clamp(num(state.N_e, 0), 0, 4500);
     var Nd = clamp(num(state.N_d, 0), 0, 4500);
     var Ncl = clamp(num(state.N_cl, 1800), 1200, 3000);
-    var Nstop = clamp(num(state.N_stop, 3100), 2500, 4000);
+    var Nstop = clamp(num(state.N_stop, 2500), 2500, 4000);
     var Te = num(state.T_e, 0);
     var nw = Math.max(0, num(state.n_w, 0));
     var v = Math.max(0, num(state.v, 0));

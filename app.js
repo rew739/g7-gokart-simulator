@@ -46,7 +46,7 @@
 
   var FALLBACK_SCENARIO_TITLES = {
     gentle_launch: 'ออกตัวนุ่มนวล',
-    wot_wheelspin: 'เหยียบสุดล้อฟรี',
+    wot_wheelspin: 'เหยียบคันเร่งสุด',
     stop_and_go: 'ขับๆ หยุดๆ',
     bad_vs_good_shift: 'เปลี่ยนเกียร์ผิด vs ถูก',
     g7_full_course: 'สนาม G7 ครบ 3 ช่วง'
@@ -64,7 +64,7 @@
 
   function initApp() {
     var sim = new G7.Physics.Simulator();
-    var defaults = G7.DEFAULTS || { N_cl: 1800, N_stop: 3100, J_e: 0.010, mu: 0.80 };
+    var defaults = G7.DEFAULTS || { N_cl: 1800, N_stop: 2500, J_e: 0.010, mu: 0.80 };
 
     // ---- Instantiate 4 Canvas Views ----
     var cvRoad = document.getElementById('cv-road');
@@ -188,7 +188,7 @@
     // Tuning params cache
     var tunedParams = {
       N_cl: Number(defaults.N_cl) || 1800,
-      N_stop: Number(defaults.N_stop) || 3100,
+      N_stop: Number(defaults.N_stop) || 2500,
       J_e: Number(defaults.J_e) || 0.010,
       mu: Number(defaults.mu) || 0.80,
       trackMode: 'free',
@@ -320,7 +320,7 @@
       }
       el.accSummary.textContent = Math.round(tunedParams.N_cl) + ' rpm · ' + Math.round(tunedParams.N_stop);
       var isModified = Math.round(tunedParams.N_cl) !== Math.round(defaults.N_cl || 1800) ||
-                       Math.round(tunedParams.N_stop) !== Math.round(defaults.N_stop || 3100) ||
+                       Math.round(tunedParams.N_stop) !== Math.round(defaults.N_stop || 2500) ||
                        Math.abs(tunedParams.J_e - (defaults.J_e || 0.010)) > 0.0004;
       el.physModDot.classList.toggle('on', isModified);
     }
@@ -766,7 +766,7 @@
     });
     el.btnResetParams.addEventListener('click', function () {
       tunedParams.N_cl = Number(defaults.N_cl) || 1800;
-      tunedParams.N_stop = Number(defaults.N_stop) || 3100;
+      tunedParams.N_stop = Number(defaults.N_stop) || 2500;
       tunedParams.J_e = Number(defaults.J_e) || 0.010;
       sim.setParams({ N_cl: tunedParams.N_cl, N_stop: tunedParams.N_stop, J_e: tunedParams.J_e });
       syncTuningUI();
@@ -907,7 +907,7 @@
       // Gear selector highlight, custom ratio slider sync & live shift safety hint
       var curGear = st.gear || '2';
       var ratio = Number(st.ratio) || 0;
-      el.valGearRatio.textContent = ratio > 0 ? ratio.toFixed(ratio < 5 ? 3 : 1) + ':1' : 'ว่าง';
+      el.valGearRatio.textContent = ratio > 0 ? ratio.toFixed(ratio < 5 ? 3 : 2) + ':1' : 'ว่าง';
       if (ratio > 0) {
         if (el.slGearRatio && document.activeElement !== el.slGearRatio) {
           var maxS = Math.max(30, Math.ceil(ratio / 5) * 5);
@@ -922,11 +922,11 @@
       var vKmh = Number(st.v_kmh) || 0;
       var vRel = Number(st.v_release_kmh);
       if (!isFinite(vRel) || vRel <= 0) {
-        vRel = (ratio > 0 && G7.Physics.speedAtRpm) ? G7.Physics.speedAtRpm(st.N_cl || 1800, ratio) : 8.6;
+        vRel = (ratio > 0 && G7.Physics.speedAtRpm) ? G7.Physics.speedAtRpm(st.N_cl || 1800, ratio) : 10.5;
       }
 
       var wouldOverrevLow = (curGear === '2' || curGear === 'OLD') && !st.safeToShift &&
-        G7.Physics.rpmAtSpeed && G7.Physics.rpmAtSpeed(vKmh, 18.8) > 3550;
+        G7.Physics.rpmAtSpeed && G7.Physics.rpmAtSpeed(vKmh, (G7.GEARS && G7.GEARS['1'] ? G7.GEARS['1'].ratio : 16.10)) > 3550;
 
       for (var i = 0; i < el.gearBtns.length; i++) {
         var gid = el.gearBtns[i].dataset.gear;
@@ -936,13 +936,13 @@
 
       if (curGear === 'N') {
         el.shiftHint.className = 'shift-hint ok';
-        el.shiftHintText.textContent = 'เกียร์ว่าง — เลือกเกียร์ 1 หรือ 2 เพื่อออกตัว';
+        el.shiftHintText.textContent = 'เกียร์ว่าง — เลือกเกียร์ต่ำหรือสูงเพื่อออกตัว';
       } else if (st.safeToShift) {
         el.shiftHint.className = 'shift-hint ok';
         el.shiftHintText.textContent = 'เปลี่ยนเกียร์ได้ — ปลดคลัตช์ที่ < ' + fmt(vRel, 1) + ' km/h';
       } else if (wouldOverrevLow) {
         el.shiftHint.className = 'shift-hint bad';
-        el.shiftHintText.textContent = 'อันตราย! ลงเกียร์ 1 ตอนนี้รอบพุ่ง >3600 (รอ < ' + fmt(vRel, 1) + ' km/h)';
+        el.shiftHintText.textContent = 'อันตราย! ลงเกียร์ต่ำตอนนี้รอบพุ่ง >3600 (รอ < ' + fmt(vRel, 1) + ' km/h)';
       } else {
         el.shiftHint.className = 'shift-hint warn';
         el.shiftHintText.textContent = 'คลัตช์ยังจับ — รอความเร็ว < ' + fmt(vRel, 1) + ' km/h เพื่อปลด';

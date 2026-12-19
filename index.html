@@ -80,7 +80,7 @@
           <div class="ctl-head">
             <span class="ctl-title">คันเร่ง <span class="ctl-gov-sub">(Governor)</span></span>
             <div class="ctl-val-wrap">
-              <span class="ctl-tag" id="tag-throttle-stop" hidden>ตัวหยุด 3100</span>
+              <span class="ctl-tag" id="tag-throttle-stop" hidden>ตัวหยุด 2500</span>
               <span class="ctl-val num" id="val-throttle">0%</span>
             </div>
           </div>
@@ -125,7 +125,7 @@
         <section class="ctl-sec" id="sec-gear">
           <div class="ctl-head">
             <span class="ctl-title">คันเกียร์</span>
-            <span class="ctl-ratio num" id="val-gear-ratio">12.6:1</span>
+            <span class="ctl-ratio num" id="val-gear-ratio">10.35:1</span>
           </div>
           <div class="gear-grid" id="gear-grid" role="group" aria-label="เลือกเกียร์">
             <button type="button" class="gear-btn" data-gear="N">
@@ -134,13 +134,13 @@
               <kbd>0</kbd>
             </button>
             <button type="button" class="gear-btn" data-gear="1">
-              <span class="g-main">1 ต่ำ</span>
-              <span class="g-sub num">18.8</span>
+              <span class="g-main">ต่ำ</span>
+              <span class="g-sub num">16.10</span>
               <kbd>1</kbd>
             </button>
             <button type="button" class="gear-btn active" data-gear="2">
-              <span class="g-main">2 สูง</span>
-              <span class="g-sub num">12.6</span>
+              <span class="g-main">สูง</span>
+              <span class="g-sub num">10.35</span>
               <kbd>2</kbd>
             </button>
             <button type="button" class="gear-btn" data-gear="OLD">
@@ -151,12 +151,12 @@
           </div>
           <div class="slope-row gear-custom-row" id="gear-custom-row">
             <span class="mini-lbl">ปรับอิสระ</span>
-            <input id="sl-gear-ratio" type="range" min="1" max="30" step="0.1" value="12.6" aria-label="ปรับอัตราทดเกียร์อิสระ 1 ถึง 30">
-            <input id="inp-gear-ratio" class="ratio-mini-inp num" type="text" inputmode="decimal" value="12.6" aria-label="พิมพ์อัตราทดเกียร์อิสระ" title="พิมพ์อัตราทดอิสระ (เช่น 14.5 หรือ 47/13) แล้วกด Enter">
+            <input id="sl-gear-ratio" type="range" min="1" max="30" step="0.1" value="10.35" aria-label="ปรับอัตราทดเกียร์อิสระ 1 ถึง 30">
+            <input id="inp-gear-ratio" class="ratio-mini-inp num" type="text" inputmode="decimal" value="10.35" aria-label="พิมพ์อัตราทดเกียร์อิสระ" title="พิมพ์อัตราทดอิสระ (เช่น 14.5 หรือ 47/13) แล้วกด Enter">
           </div>
           <div class="shift-hint ok" id="shift-hint">
             <span class="sh-dot"></span>
-            <span id="shift-hint-text">เปลี่ยนเกียร์ได้ — ปลดคลัตช์ที่ &lt; 8.6 km/h</span>
+            <span id="shift-hint-text">เปลี่ยนเกียร์ได้ — ปลดคลัตช์ที่ &lt; 10.5 km/h</span>
           </div>
         </section>
 
@@ -191,7 +191,7 @@
           <button type="button" class="acc-toggle" id="btn-acc-toggle" aria-expanded="false" aria-controls="acc-body">
             <span class="ctl-title">ตั้งค่าฟิสิกส์ &amp; ค่าแรงสด</span>
             <span class="acc-right">
-              <span class="acc-summary num" id="acc-summary">1800 rpm · 3100</span>
+              <span class="acc-summary num" id="acc-summary">1800 rpm · 2500</span>
               <svg class="acc-chev" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 4.5L6 8l3.5-3.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </span>
           </button>
@@ -209,8 +209,8 @@
               <div class="tune-top">
                 <span>ตัวหยุดคันเร่ง (N<sub>stop</sub>)</span>
                 <div class="seg-2" id="nstop-pills">
-                  <button type="button" data-nstop="2500">2500 (บิดสุด)</button>
-                  <button type="button" class="active" data-nstop="3100">3100 (G7)</button>
+                  <button type="button" class="active" data-nstop="2500">2500 (G7)</button>
+                  <button type="button" data-nstop="3600">3600 (รอบพิกัด)</button>
                 </div>
               </div>
             </div>

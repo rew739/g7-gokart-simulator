@@ -13,8 +13,19 @@
     return v < lo ? lo : (v > hi ? hi : v);
   }
 
+  // Clutch-release speed in the high gear (N_cl 1800 rpm), computed from the
+  // current gear table so the notes follow the ratio (10.35:1 -> ~10.5 km/h).
+  function vRel() {
+    var P = G7Sim.Physics, G = G7Sim.GEARS;
+    var ratio = (G && G['2']) ? G['2'].ratio : 10.35;
+    return (P && P.speedAtRpm) ? P.speedAtRpm(1800, ratio) : 10.5;
+  }
+  function vRelTxt() {
+    return vRel().toFixed(1);
+  }
+
   // ---------------------------------------------------------------------------
-  // 1. Gentle Launch (ออกตัวนุ่มนวล — เกียร์สูง 45% ไม่ล้อฟรี → 12 km/h)
+  // 1. Gentle Launch (ออกตัวนุ่มนวล — เกียร์สูง 72% ไม่ล้อฟรี → 12 km/h)
   // ---------------------------------------------------------------------------
   function makeGentleLaunch() {
     var ctx = { reached12: false };
@@ -24,7 +35,7 @@
       slopeDeg: 0,
       mu: 0.80,
       N_cl: 1800,
-      N_stop: 3100
+      N_stop: 2500
     };
 
     function resetCtx() {
@@ -38,33 +49,33 @@
         return {
           throttle: 0,
           brake: 0,
-          noteTh: 'เดินเบา 1,400 rpm (เกียร์ 2 สูง) — คลัตช์ปลด ล้อนิ่ง'
+          noteTh: 'เดินเบา 1,400 rpm (เกียร์สูง) — คลัตช์ปลด ล้อนิ่ง'
         };
       }
       if (t < 1.3) {
-        var ramp = ((t - 0.6) / 0.7) * 0.45;
+        var ramp = ((t - 0.6) / 0.7) * 0.72;
         return {
-          throttle: clamp(ramp, 0, 0.45),
+          throttle: clamp(ramp, 0, 0.72),
           brake: 0,
-          noteTh: 'ค่อย ๆ กดคันเร่งถึง 45% — ผ้าคลัตช์เหวี่ยงเริ่มลื่นจับนุ่มนวล'
+          noteTh: 'ค่อย ๆ กดคันเร่งถึง 72% — ผ้าคลัตช์เหวี่ยงเริ่มลื่นจับนุ่มนวล'
         };
       }
       if (t < 9.0) {
         if (state.v_kmh >= 11.8) ctx.reached12 = true;
         var thr;
         if (!ctx.reached12) {
-          thr = 0.45;
+          thr = 0.72;
         } else {
-          // Smooth cruise hold right at 12.0 km/h (~2500 rpm)
+          // Smooth cruise hold right at 12.0 km/h (~2060 rpm in 10.35:1)
           var err = 12.0 - state.v_kmh;
-          thr = clamp(0.18 + 0.14 * err, 0.08, 0.45);
+          thr = clamp(0.64 + 0.10 * err, 0.55, 0.72);
         }
         return {
           throttle: thr,
           brake: 0,
           noteTh: ctx.reached12
-            ? 'คงความเร็ว 12.0 km/h (~2,500 rpm) — คลัตช์จับแน่น ไม่มีล้อฟรี!'
-            : 'เร่งนุ่มนวลด้วยคันเร่ง 45% (แรงขับ < ยางเกาะ 639 N → ไม่ล้อฟรี)'
+            ? 'คงความเร็ว 12.0 km/h (~2,060 rpm) — คลัตช์จับแน่น ไม่มีล้อฟรี!'
+            : 'เร่งนุ่มนวลด้วยคันเร่ง 72% (แรงขับ < ยางเกาะ 754 N → ไม่ล้อฟรี)'
         };
       }
       if (t < 13.5) {
@@ -72,8 +83,8 @@
           throttle: 0,
           brake: 0,
           noteTh: state.clutchState === 'disengaged'
-            ? 'คลัตช์ปลดแล้วที่ < 8.6 km/h! เครื่องตกลงเดินเบา 1,400 rpm'
-            : 'ถอนคันเร่ง 0% — สังเกตคลัตช์ยังจับจนรถช้ากว่า 8.6 km/h'
+            ? 'คลัตช์ปลดแล้วที่ < ' + vRelTxt() + ' km/h! เครื่องตกลงเดินเบา 1,400 rpm'
+            : 'ถอนคันเร่ง 0% — สังเกตคลัตช์ยังจับจนรถช้ากว่า ' + vRelTxt() + ' km/h'
         };
       }
       return {
@@ -90,7 +101,7 @@
       id: 'gentle_launch',
       nameTh: 'ออกตัวนุ่มนวล',
       shortTh: 'ออกตัวนุ่มนวล',
-      descTh: 'เกียร์สูง 45% → ไม่ล้อฟรี → ถึง 12 km/h',
+      descTh: 'เกียร์สูง 72% → ไม่ล้อฟรี → ถึง 12 km/h',
       durationSec: 18,
       initial: initial,
       setup: function (sim) {
@@ -103,7 +114,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 2. WOT Wheelspin (เหยียบคันเร่งสุด 100% — เกียร์ต่ำล้อฟรี + เทียบเกียร์สูง)
+  // 2. WOT (เหยียบคันเร่งสุด 100% — เกียร์ต่ำ + เทียบเกียร์สูง; since 2026-12 rear share 0.709 + 16.10:1 -> no spin on dry road)
   // ---------------------------------------------------------------------------
   function makeWotWheelspin() {
     var ctx = { shiftedHigh: false };
@@ -113,7 +124,7 @@
       slopeDeg: 0,
       mu: 0.80,
       N_cl: 1800,
-      N_stop: 3100
+      N_stop: 2500
     };
 
     function resetCtx() {
@@ -127,7 +138,7 @@
         return {
           throttle: 0,
           brake: 0,
-          noteTh: 'เกียร์ 1 ต่ำ (18.8:1) — เตรียมเหยียบคันเร่งสุด 100%!'
+          noteTh: 'เกียร์ต่ำ (16.10:1) — เตรียมเหยียบคันเร่งสุด 100%!'
         };
       }
       if (t < 4.2) {
@@ -135,8 +146,8 @@
           throttle: 1.0,
           brake: 0,
           noteTh: state.wheelSpinning
-            ? 'เหยียบ 100%! แรงล้อ 1,089 N > ยางเกาะ → ล้อฟรี + คลัตช์ลื่น!'
-            : 'เหยียบคันเร่งเต็ม 100% ในเกียร์ 1 ต่ำ — ดูรอบล้อพุ่งแซงความเร็วรถ!'
+            ? 'เหยียบ 100%! แรงล้อ 933 N > ยางเกาะ → ล้อฟรี + คลัตช์ลื่น!'
+            : 'เหยียบคันเร่งเต็ม 100% ในเกียร์ต่ำ — แรงล้อ ~933 N แต่น้ำหนักถ่ายมาล้อหลังตอนเร่ง ยางถนนแห้งยังเกาะ'
         };
       }
       if (t < 7.8) {
@@ -150,8 +161,8 @@
           brake: state.v_kmh > 0.2 ? 0.55 : 0.2,
           shiftTo: shiftTo,
           noteTh: ctx.shiftedHigh
-            ? 'เปลี่ยนเข้าเกียร์ 2 สูงแล้ว — เตรียมลองกด 100% เทียบตัวหยุดคันเร่ง'
-            : 'เบรกชะลอหยุดเพื่อเปลี่ยนไปเกียร์ 2 สูง (12.6:1)'
+            ? 'เปลี่ยนเข้าเกียร์สูงแล้ว — เตรียมลองกด 100% เทียบตัวหยุดคันเร่ง'
+            : 'เบรกชะลอหยุดเพื่อเปลี่ยนไปเกียร์สูง (10.35:1)'
         };
       }
       if (t < 13.8) {
@@ -162,8 +173,8 @@
           brake: 0,
           shiftTo: shiftFallback,
           noteTh: state.throttleStopped
-            ? 'เกียร์ 2 กด 100% ชนตัวหยุด 3,100 rpm — ความเร็วถูกคุมที่ ~14.8 km/h (≤15!)'
-            : 'เกียร์ 2 สูง กด 100% — ออกตัวแรง 730 N จนชนตัวหยุดคันเร่ง 3,100 rpm'
+            ? 'เกียร์สูง กด 100% ชนตัวหยุด 2,500 rpm — ความเร็วถูกคุมที่ ~14.6 km/h (≤15!)'
+            : 'เกียร์สูง กด 100% — ออกตัวแรง 600 N จนชนตัวหยุดคันเร่ง 2,500 rpm'
         };
       }
       return {
@@ -171,16 +182,16 @@
         brake: state.v_kmh > 0.15 ? 0.5 : 0.2,
         noteTh: state.v_kmh > 0.15
           ? 'ถอนคันเร่งและเบรกหยุดรถ'
-          : 'จอดสนิท (จบชุดจำลองเหยียบสุดล้อฟรี)',
+          : 'จอดสนิท (จบชุดจำลองเหยียบคันเร่งสุด)',
         done: t >= 18.0
       };
     }
 
     return {
       id: 'wot_wheelspin',
-      nameTh: 'เหยียบสุดล้อฟรี',
-      shortTh: 'เหยียบสุดล้อฟรี',
-      descTh: 'เกียร์ต่ำ/สูง 100% → เห็นคลัตช์ลื่น + ล้อฟรี + คุมความเร็ว 3,100 rpm',
+      nameTh: 'เหยียบคันเร่งสุด',
+      shortTh: 'เหยียบคันเร่งสุด',
+      descTh: 'เกียร์ต่ำ/สูง 100% → เห็นคลัตช์ลื่น + แรงล้อเทียบยางเกาะ (ถนนแห้งไม่ฟรี, ถนนเปียกล้อฟรี) + คุมความเร็ว 2,500 rpm',
       durationSec: 18,
       initial: initial,
       setup: function (sim) {
@@ -202,7 +213,7 @@
       slopeDeg: 0,
       mu: 0.80,
       N_cl: 1800,
-      N_stop: 3100
+      N_stop: 2500
     };
 
     function control(t, state) {
@@ -217,7 +228,7 @@
         return {
           throttle: 0.52,
           brake: 0,
-          noteTh: 'รอบที่ 1: กดคันเร่ง 52% — คลัตช์เหวี่ยงจับแน่น เร่งถึง ~12.5 km/h'
+          noteTh: 'รอบที่ 1: กดคันเร่ง 52% — คลัตช์เหวี่ยงจับแน่น เร่งถึง ~12 km/h'
         };
       }
       if (t < 6.4) {
@@ -226,7 +237,7 @@
           brake: 0,
           noteTh: state.clutchState === 'disengaged'
             ? 'คลัตช์ปลดเองแล้ว! ดูตัวจับเวลา Q2 (เวลารอคลัตช์ปลด)'
-            : 'ถอนคันเร่งปล่อยไหล — จับเวลาจนรถช้ากว่า 8.6 km/h เพื่อปลดคลัตช์'
+            : 'ถอนคันเร่งปล่อยไหล — จับเวลาจนรถช้ากว่า ' + vRelTxt() + ' km/h เพื่อปลดคลัตช์'
         };
       }
       if (t < 9.0) {
@@ -251,7 +262,7 @@
           brake: 0,
           noteTh: state.clutchState === 'disengaged'
             ? 'คลัตช์ปลดรอบ 2 แล้ว — เตรียมเบรกหนักเพื่อหยุด'
-            : 'ถอนคันเร่งปล่อยไหลรอคลัตช์ปลดที่ 8.6 km/h'
+            : 'ถอนคันเร่งปล่อยไหลรอคลัตช์ปลดที่ ' + vRelTxt() + ' km/h'
         };
       }
       return {
@@ -280,7 +291,7 @@
   }
 
   // ---------------------------------------------------------------------------
-  // 4. Bad vs Good Shift (เปลี่ยนเกียร์ผิดตอน 12 km/h vs รอ < 8.6 km/h นุ่มนวล)
+  // 4. Bad vs Good Shift (เปลี่ยนเกียร์ผิดตอน 12 km/h vs รอ < 10.5 km/h นุ่มนวล)
   // ---------------------------------------------------------------------------
   function makeBadVsGoodShift() {
     var ctx = {
@@ -294,7 +305,7 @@
       slopeDeg: 0,
       mu: 0.80,
       N_cl: 1800,
-      N_stop: 3100
+      N_stop: 2500
     };
 
     function resetCtx() {
@@ -312,7 +323,7 @@
           return {
             throttle: 0,
             brake: 0,
-            noteTh: 'ช่วงที่ 1 (ตัวอย่างผิด): ออกตัวเกียร์ 2 สูงไปที่ 12 km/h'
+            noteTh: 'ช่วงที่ 1 (ตัวอย่างผิด): ออกตัวเกียร์สูงไปที่ 12 km/h'
           };
         }
         if (state.v_kmh >= 12.0 || t >= 3.8) {
@@ -321,13 +332,13 @@
             throttle: 0,
             brake: 0,
             shiftTo: '1',
-            noteTh: '❌ ลดเกียร์ 2→1 ตอน 12 km/h! คลัตช์ยังจับ → เฟืองบด + รอบพุ่ง > 3,600 rpm!'
+            noteTh: '❌ ลดเกียร์สูง→ต่ำ ตอน 12 km/h! คลัตช์ยังจับ → เฟืองบด + รอบกระชากขึ้นทันที!'
           };
         }
         return {
           throttle: 0.62,
           brake: 0,
-          noteTh: 'ช่วงที่ 1 (ตัวอย่างผิด): เร่งเกียร์ 2 ถึง 12 km/h (' + state.v_kmh.toFixed(1) + ' km/h)'
+          noteTh: 'ช่วงที่ 1 (ตัวอย่างผิด): เร่งเกียร์สูง ถึง 12 km/h (' + state.v_kmh.toFixed(1) + ' km/h)'
         };
       }
 
@@ -336,7 +347,7 @@
           return {
             throttle: 0,
             brake: t > 5.4 && state.v_kmh > 0.2 ? 0.45 : 0,
-            noteTh: '❌ ดูกราฟ! รอบพุ่งชนขีดแดง + รถกระชากแรงเพราะคลัตช์ยังไม่ปลด'
+            noteTh: '❌ ดูกราฟ! รอบกระโดดขึ้น + รถกระชากแรงเพราะคลัตช์ยังไม่ปลด'
           };
         }
         ctx.phase = 'good_prep';
@@ -346,12 +357,12 @@
             throttle: 0,
             brake: 0,
             resetTo: initial,
-            noteTh: '🔄 รีเซ็ตเริ่มใหม่ — ช่วงที่ 2 (วิธีที่ถูกต้อง: รอคลัตช์ปลด < 8.6 km/h)'
+            noteTh: '🔄 รีเซ็ตเริ่มใหม่ — ช่วงที่ 2 (วิธีที่ถูกต้อง: รอคลัตช์ปลด < ' + vRelTxt() + ' km/h)'
           };
         }
       }
 
-      // --- PART 2: GOOD SHIFT (< 8.6 km/h after clutch disengages) ---
+      // --- PART 2: GOOD SHIFT (< 10.5 km/h after clutch disengages) ---
       if (ctx.phase === 'good_prep') {
         // Fallback if caller did not process resetTo: gently stop & shift back to gear 2
         if (state.gear !== '2') {
@@ -360,7 +371,7 @@
               throttle: 0,
               brake: 0.2,
               shiftTo: '2',
-              noteTh: 'เตรียมเกียร์ 2 สูงสำหรับสาธิตวิธีเปลี่ยนเกียร์ที่ถูกต้อง'
+              noteTh: 'เตรียมเกียร์สูงสำหรับสาธิตวิธีเปลี่ยนเกียร์ที่ถูกต้อง'
             };
           }
           return {
@@ -378,31 +389,31 @@
           return {
             throttle: 0,
             brake: 0,
-            noteTh: '✅ วิธีถูก: ถึง 12 km/h แล้วถอนคันเร่ง 0% รอรถไหลต่ำกว่า 8.6 km/h'
+            noteTh: '✅ วิธีถูก: ถึง 12 km/h แล้วถอนคันเร่ง 0% รอรถไหลต่ำกว่า ' + vRelTxt() + ' km/h'
           };
         }
         return {
           throttle: 0.62,
           brake: 0,
-          noteTh: '✅ ช่วงที่ 2 (วิธีถูก): เร่งเกียร์ 2 ไปที่ 12 km/h (' + state.v_kmh.toFixed(1) + ' km/h)'
+          noteTh: '✅ ช่วงที่ 2 (วิธีถูก): เร่งเกียร์สูง ไปที่ 12 km/h (' + state.v_kmh.toFixed(1) + ' km/h)'
         };
       }
 
       if (ctx.phase === 'good_coast') {
-        if (state.clutchState === 'disengaged' && state.v_kmh < 8.5) {
+        if (state.clutchState === 'disengaged' && state.v_kmh < vRel() - 0.05) {
           ctx.phase = 'good_drive';
           ctx.goodShiftTime = t;
           return {
             throttle: 0,
             brake: 0,
             shiftTo: '1',
-            noteTh: '✅ คลัตช์ปลดที่ ' + state.v_kmh.toFixed(1) + ' km/h → เปลี่ยนลงเกียร์ 1 นุ่มนวล ไร้เสียงบด!'
+            noteTh: '✅ คลัตช์ปลดที่ ' + state.v_kmh.toFixed(1) + ' km/h → เปลี่ยนลงเกียร์ต่ำ นุ่มนวล ไร้เสียงบด!'
           };
         }
         return {
           throttle: 0,
           brake: 0,
-          noteTh: '✅ ถอนคันเร่งปล่อยไหล (' + state.v_kmh.toFixed(1) + ' km/h) — รอต่ำกว่า 8.6 km/h...'
+          noteTh: '✅ ถอนคันเร่งปล่อยไหล (' + state.v_kmh.toFixed(1) + ' km/h) — รอต่ำกว่า ' + vRelTxt() + ' km/h...'
         };
       }
 
@@ -412,7 +423,7 @@
         return {
           throttle: 0,
           brake: 0,
-          noteTh: '✅ เข้าเกียร์ 1 นุ่มนวลแล้ว! เตรียมกดคันเร่งต่อ'
+          noteTh: '✅ เข้าเกียร์ต่ำ นุ่มนวลแล้ว! เตรียมกดคันเร่งต่อ'
         };
       }
       if (dtSince < 4.5) {
@@ -420,13 +431,13 @@
         return {
           throttle: clamp(0.24 + 0.14 * err, 0.12, 0.45),
           brake: 0,
-          noteTh: '✅ กดคันเร่งต่อในเกียร์ 1 ที่ 8.0 km/h (~2,500 rpm) นุ่มนวลพร้อมขึ้นเนิน!'
+          noteTh: '✅ กดคันเร่งต่อในเกียร์ต่ำ ที่ 8.0 km/h (~2,140 rpm) นุ่มนวลพร้อมขึ้นเนิน!'
         };
       }
       return {
         throttle: 0,
         brake: state.v_kmh > 0.15 ? 0.4 : 0.2,
-        noteTh: '✅ สรุป: เปลี่ยนเกียร์ตอน < 8.6 km/h ถนอมเฟืองและเครื่องยนต์!',
+        noteTh: '✅ สรุป: เปลี่ยนเกียร์ตอน < ' + vRelTxt() + ' km/h ถนอมเฟืองและเครื่องยนต์!',
         done: dtSince >= 6.5
       };
     }
@@ -435,7 +446,7 @@
       id: 'bad_vs_good_shift',
       nameTh: 'เปลี่ยนเกียร์ผิด vs ถูก',
       shortTh: 'เปลี่ยนเกียร์ผิด vs ถูก',
-      descTh: 'ลดเกียร์ตอน 12 km/h (เฟืองบด!) แล้วเทียบกับรอ < 8.6 km/h (นุ่มนวล!)',
+      descTh: 'ลดเกียร์ตอน 12 km/h (เฟืองบด!) แล้วเทียบกับรอ < 10.5 km/h (นุ่มนวล!)',
       durationSec: 20,
       initial: initial,
       setup: function (sim) {
@@ -462,7 +473,7 @@
       slopeDeg: 0,
       mu: 0.80,
       N_cl: 1800,
-      N_stop: 3100
+      N_stop: 2500
     };
 
     function resetCtx() {
@@ -479,7 +490,7 @@
         return {
           throttle: 0,
           brake: 0,
-          noteTh: 'จุดสตาร์ท 0 m (สนาม G7 เนิน 11°) — เกียร์ 2 สูง พร้อมออกตัว'
+          noteTh: 'จุดสตาร์ท 0 m (สนาม G7 เนิน 11°) — เกียร์สูง พร้อมออกตัว'
         };
       }
 
@@ -488,20 +499,20 @@
         if (x >= 3.0 || state.v_kmh >= 12.0) {
           ctx.phase = 'coast_shift';
         } else {
-          // ~66% throttle hits ~12 km/h around 3 m while staying below 639 N grip limit
+          // ~66% throttle hits ~12 km/h around 3 m while staying below 754 N grip limit
           var thrLaunch = state.wheelSpinning ? 0.50 : 0.66;
           return {
             throttle: thrLaunch,
             brake: 0,
-            noteTh: 'ช่วง 1 (0–3 m): ออกตัวเกียร์ 2 สูงถึง 12 km/h (' + x.toFixed(1) + ' m, ' + state.v_kmh.toFixed(1) + ' km/h)'
+            noteTh: 'ช่วง 1 (0–3 m): ออกตัวเกียร์สูงถึง 12 km/h (' + x.toFixed(1) + ' m, ' + state.v_kmh.toFixed(1) + ' km/h)'
           };
         }
       }
 
-      // Segment 2: 3-8 m flat coast-down until clutch disengages (< 8.6 km/h), then clean shift 2 -> 1!
+      // Segment 2: 3-8 m flat coast-down until clutch disengages (< 10.5 km/h), then clean shift high -> low!
       if (ctx.phase === 'coast_shift') {
         if (!ctx.shiftedLow && state.gear === '2') {
-          if (state.clutchState === 'disengaged' && state.v_kmh < 8.55) {
+          if (state.clutchState === 'disengaged' && state.v_kmh < vRel() - 0.05) {
             ctx.shiftedLow = true;
             ctx.shiftTime = t;
             ctx.phase = 'approach_hill';
@@ -509,15 +520,15 @@
               throttle: 0,
               brake: 0,
               shiftTo: '1',
-              noteTh: '✅ คลัตช์ปลดที่ ' + state.v_kmh.toFixed(1) + ' km/h (' + x.toFixed(1) + ' m) → เปลี่ยนลงเกียร์ 1 ต่ำ!'
+              noteTh: '✅ คลัตช์ปลดที่ ' + state.v_kmh.toFixed(1) + ' km/h (' + x.toFixed(1) + ' m) → เปลี่ยนลงเกียร์ต่ำ!'
             };
           }
-          // Gentle trail brake only if getting close to hill foot (x > 6.4 m) and still above 8.6 km/h
-          var assistBrake = (x > 6.2 && state.v_kmh > 8.6) ? 0.25 : 0;
+          // Gentle trail brake only if getting close to hill foot (x > 6.4 m) and still above the clutch-release speed
+          var assistBrake = (x > 6.2 && state.v_kmh > vRel()) ? 0.25 : 0;
           return {
             throttle: 0,
             brake: assistBrake,
-            noteTh: 'ช่วง 2 (3–8 m): ถอนคันเร่งรอคลัตช์ปลด < 8.6 km/h (' + state.v_kmh.toFixed(1) + ' km/h, x=' + x.toFixed(1) + ' m)'
+            noteTh: 'ช่วง 2 (3–8 m): ถอนคันเร่งรอคลัตช์ปลด < ' + vRelTxt() + ' km/h (' + state.v_kmh.toFixed(1) + ' km/h, x=' + x.toFixed(1) + ' m)'
           };
         }
         ctx.phase = 'approach_hill';
@@ -533,19 +544,19 @@
             return {
               throttle: 0.15,
               brake: 0,
-              noteTh: 'เข้าเกียร์ 1 ต่ำแล้ว — เริ่มเติมคันเร่งก่อนเข้าเชิงเนิน 8 m'
+              noteTh: 'เข้าเกียร์ต่ำแล้ว — เริ่มเติมคันเร่งก่อนเข้าเชิงเนิน 8 m'
             };
           }
           var errApp = 8.0 - state.v_kmh;
           return {
             throttle: clamp(0.26 + 0.14 * errApp, 0.15, 0.55),
             brake: 0,
-            noteTh: 'เข้าเชิงเนินที่ 8 m ด้วยเกียร์ 1 ต่ำ (' + state.v_kmh.toFixed(1) + ' km/h)'
+            noteTh: 'เข้าเชิงเนินที่ 8 m ด้วยเกียร์ต่ำ (' + state.v_kmh.toFixed(1) + ' km/h)'
           };
         }
       }
 
-      // Segment 3: 8-28 m 11° uphill climb holding steady 8.0 km/h (~2500 rpm) in Low gear (1)
+      // Segment 3: 8-28 m 11° uphill climb holding steady 8.0 km/h (~2140 rpm) in Low gear (key 1 = 16.10:1)
       if (ctx.phase === 'climb') {
         if (x > 28.0) {
           ctx.phase = 'finish';
@@ -556,7 +567,7 @@
           return {
             throttle: thrClimb,
             brake: 0,
-            noteTh: 'ช่วง 3 (8–28 m): ไต่เนิน 11° เกียร์ 1 คงที่ ' + state.v_kmh.toFixed(1) + ' km/h (' + Math.round(state.N_e) + ' rpm, ' + x.toFixed(1) + '/28 m)'
+            noteTh: 'ช่วง 3 (8–28 m): ไต่เนิน 11° เกียร์ต่ำ คงที่ ' + state.v_kmh.toFixed(1) + ' km/h (' + Math.round(state.N_e) + ' rpm, ' + x.toFixed(1) + '/28 m)'
           };
         }
       }

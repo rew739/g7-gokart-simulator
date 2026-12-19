@@ -25,9 +25,9 @@
     CdA: 0.34,              // m^2 (CFD: Cd 0.65 * A 0.529)
     rho: 1.164,             // kg/m^3 (air 30 C)
     eta: 0.90,              // overall drivetrain efficiency (belt + gearbox + chain)
-    rearWeightFrac: 0.60,   // static rear axle weight fraction
-    wheelbase: 1.15,        // m (CAD wheelbase 1.14865 m)
-    h_cg: 0.28,             // m (seated go-kart CG height above ground)
+    rearWeightFrac: 0.709,  // static rear axle weight fraction (x_CG 0.3346 m ahead of rear axle, L 1.1502 m -> 0.709)
+    wheelbase: 1.155,       // m (measured 115.5 cm; CAD 1.1502 m)
+    h_cg: 0.34,             // m (CG height above ground incl. driver, G7 decision 2026-12-12)
     mu: 0.80,               // peak tire-road friction (dry=0.80, gravel=0.55, wet=0.45)
 
     // Rotational inertias
@@ -38,7 +38,7 @@
     // Engine Honda GP160H
     N_idle: 1400,           // rpm (mechanical idle governor)
     N_stall: 650,           // rpm (stalls if dragged below)
-    N_stop: 3100,           // rpm (throttle stop screw; toggleable to 3600)
+    N_stop: 2500,           // rpm (throttle stop screw = design rpm at peak torque; toggleable to 3600)
     N_redline: 3600,        // rpm (rated continuous max RPM)
     throttleTau: 0.07,      // s (throttle linkage & intake response lag)
 
@@ -58,10 +58,13 @@
 
   var GEARS = {
     N:      { id: 'N',      label: 'N (ว่าง)',       short: 'N',     ratio: 0 },
-    '1':    { id: '1',      label: '1 ต่ำ (18.8:1)', short: '1',     ratio: 18.8 },
-    '2':    { id: '2',      label: '2 สูง (12.6:1)', short: '2',     ratio: 12.6 },
+    // G7 drive (since 2026-12-09): pulley 100->140, 3F1R gearbox 11/7/4.5, chain 14T->23T
+    // key '1' = low  = gearbox gear 2 -> i = 1.40 x 7   x 23/14 = 16.10
+    // key '2' = high = gearbox gear 3 -> i = 1.40 x 4.5 x 23/14 = 10.35
+    '1':    { id: '1',      label: 'ต่ำ = เกียร์ 2 (16.10:1)', short: 'ต่ำ', ratio: 16.10 },
+    '2':    { id: '2',      label: 'สูง = เกียร์ 3 (10.35:1)', short: 'สูง', ratio: 10.35 },
     OLD:    { id: 'OLD',    label: 'เดิม (3.615:1)', short: 'เดิม',  ratio: 47 / 13 },
-    CUSTOM: { id: 'CUSTOM', label: 'ปรับอิสระ',      short: 'อิสระ', ratio: 12.6 }
+    CUSTOM: { id: 'CUSTOM', label: 'ปรับอิสระ',      short: 'อิสระ', ratio: 10.35 }
   };
 
   function clamp(v, lo, hi) {
@@ -74,10 +77,12 @@
 
   // ---------------------------------------------------------------------------
   // Honda GP160H WOT Torque Curve (PCHIP monotone cubic Hermite interpolation)
-  // Exact anchors: 7.2 @ 1400, 9.0 @ 1800, 10.0 @ 2100, 10.3 @ 2500, 9.5493 @ 3600
+  // Exact anchors: 7.2 @ 1400, 9.996 @ 1800, 10.201 @ 2100, 10.3 @ 2500, 9.5493 @ 3600
+  // From 1800 rpm (clutch-in) up, the knots lie on the gear_explorer parabola
+  // T = 10.3 - K (N - 2500)^2, K = (10.3 - 9.5493) / 1100^2 = 6.204e-7, so both tools agree.
   // ---------------------------------------------------------------------------
   var TORQUE_KNOTS_X = [0, 500, 900, 1400, 1800, 2100, 2500, 3050, 3600, 3900, 4200, 4500];
-  var TORQUE_KNOTS_Y = [0, 3.0, 5.2, 7.2,  9.0,  10.0, 10.3, 10.1123, 9.5493, 7.4, 3.2, 0.0];
+  var TORQUE_KNOTS_Y = [0, 3.0, 5.2, 7.2,  9.996, 10.201, 10.3, 10.1123, 9.5493, 7.4, 3.2, 0.0];
 
   var TORQUE_SLOPES = (function computePchipSlopes(xs, ys) {
     var n = xs.length;
@@ -443,7 +448,7 @@
    * Set an arbitrary free gear ratio directly (continuous slider / custom input).
    */
   Simulator.prototype.setCustomRatio = function (ratioVal) {
-    var val = clamp(Number(ratioVal) || 12.6, 0.5, 60);
+    var val = clamp(Number(ratioVal) || 10.35, 0.5, 60);
     GEARS.CUSTOM.ratio = val;
     GEARS.CUSTOM.label = 'อิสระ (' + val.toFixed(val < 5 ? 3 : 1) + ':1)';
     this.gear = 'CUSTOM';
@@ -643,7 +648,7 @@
       return result;
     }
 
-    // 3. Shifting while clutch is ENGAGED (under torque / speed mismatch, e.g. 2->1 at 8.6-11.6 km/h or 1->2 under gas)
+    // 3. Shifting while clutch is ENGAGED (under torque / speed mismatch, e.g. high->low at 10.5-13.5 km/h or low->high under gas)
     var isDownshift = newRatio > this.ratio;
     this.gear = gearId;
     this.ratio = newRatio;
